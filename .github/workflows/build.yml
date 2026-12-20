@@ -1,0 +1,171 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quellcode erzeugen
+        run: |
+          mkdir -p src/main/resources
+          cat > src/main/resources/fabric.mod.json <<'EOF_FILE'
+          {
+            "schemaVersion": 1,
+            "id": "vault-autoclick",
+            "version": "${version}",
+            "name": "Vault AutoClick",
+            "description": "Rechtsklickt automatisch auf einen Vault, sobald das gewuenschte Item (z. B. Heavy Core) angezeigt wird.",
+            "authors": ["Du"],
+            "license": "MIT",
+            "environment": "client",
+            "entrypoints": {
+              "client": ["de.vaultauto.VaultAutoClient"]
+            },
+            "depends": {
+              "fabricloader": ">=0.19.5",
+              "minecraft": "~26.3",
+              "java": ">=25",
+              "fabric-api": "*"
+            }
+          }
+          EOF_FILE
+          mkdir -p src/main/java/de/vaultauto
+          cat > src/main/java/de/vaultauto/Config.java <<'EOF_FILE'
+          package de.vaultauto;
+
+          import com.google.gson.Gson;
+          import com.google.gson.GsonBuilder;
+          import net.fabricmc.loader.api.FabricLoader;
+
+          import java.io.IOException;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.ArrayList;
+          import java.util.List;
+
+          /** Einstellungen in config/vault-autoclick.json */
+          public class Config {
+          	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+          	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vault-autoclick.json");
+
+          	/** Mod komplett an/aus */
+          	public boolean enabled = true;
+
+          	/** Nur klicken, wenn du einen Trial Key (normal oder ominous) in der Haupthand haelst */
+          	public boolean requireKeyInHand = true;
+
+          	/** Item-IDs, bei denen automatisch geklickt wird, z. B. "minecraft:heavy_core" */
+          	public List<String> targetItems = new ArrayList<>(List.of("minecraft:heavy_core"));
+
+          	/** Wartezeit in Ticks (20 Ticks = 1 Sekunde) zwischen zwei Klicks */
+          	public int cooldownTicks = 10;
+
+          	public static Config load() {
+          		try {
+          			if (Files.exists(FILE)) {
+          				Config c = GSON.fromJson(Files.readString(FILE), Config.class);
+          				if (c != null) {
+          					if (c.targetItems == null) c.targetItems = new ArrayList<>();
+          					c.save();
+          					return c;
+          				}
+          			}
+          		} catch (Exception e) {
+          			System.err.println("[vault-autoclick] Konfig konnte nicht gelesen werden: " + e);
+          		}
+          		Config c = new Config();
+          		c.save();
+          		return c;
+          	}
+
+          	public void save() {
+          		try {
+          			Files.createDirectories(FILE.getParent());
+          			Files.writeString(FILE, GSON.toJson(this));
+          		} catch (IOException e) {
+          			System.err.println("[vault-autoclick] Konfig konnte nicht gespeichert werden: " + e);
+          		}
+          	}
+          }
+          EOF_FILE
+          mkdir -p src/main/java/de/vaultauto
+          cat > src/main/java/de/vaultauto/VaultAutoClient.java <<'EOF_FILE'
+          package de.vaultauto;
+
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.core.BlockPos;
+          import net.minecraft.core.registries.BuiltInRegistries;
+          import net.minecraft.world.InteractionHand;
+          import net.minecraft.world.item.ItemStack;
+          import net.minecraft.world.item.Items;
+          import net.minecraft.world.level.block.Blocks;
+          import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
+          import net.minecraft.world.phys.BlockHitResult;
+          import net.minecraft.world.phys.HitResult;
+
+          public class VaultAutoClient implements ClientModInitializer {
+          	public static Config config;
+
+          	private int cooldown = 0;
+          	/** Vault, den wir schon angeklickt haben; erst nach Wegschauen wieder aktiv */
+          	private BlockPos lastClicked = null;
+
+          	@Override
+          	public void onInitializeClient() {
+          		config = Config.load();
+          		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+          	}
+
+          	private void tick(Minecraft mc) {
+          		if (!config.enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
+          		if (cooldown > 0) { cooldown--; return; }
+
+          		if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+          			lastClicked = null;
+          			return;
+          		}
+          		BlockPos pos = hit.getBlockPos();
+          		if (lastClicked != null && !lastClicked.equals(pos)) lastClicked = null;
+          		if (pos.equals(lastClicked)) return;
+
+          		if (!mc.level.getBlockState(pos).is(Blocks.VAULT)) return;
+          		if (!(mc.level.getBlockEntity(pos) instanceof VaultBlockEntity vault)) return;
+
+          		if (config.requireKeyInHand) {
+          			ItemStack held = mc.player.getMainHandItem();
+          			if (!held.is(Items.TRIAL_KEY) && !held.is(Items.OMINOUS_TRIAL_KEY)) return;
+          		}
+
+          		ItemStack shown = vault.getSharedData().getDisplayItem();
+          		if (shown == null || shown.isEmpty()) return;
+
+          		String id = BuiltInRegistries.ITEM.getKey(shown.getItem()).toString();
+          		if (!config.targetItems.contains(id)) return;
+
+          		// Rechtsklick auf den Vault ausloesen
+          		mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+          		mc.player.swing(InteractionHand.MAIN_HAND);
+
+          		lastClicked = pos;
+          		cooldown = Math.max(1, config.cooldownTicks);
+          	}
+          }
+          EOF_FILE
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-autoclick-mod
+          path: build/libs/*[0-9].jar
