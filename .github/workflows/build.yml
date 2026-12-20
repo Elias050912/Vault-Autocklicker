@@ -54,6 +54,9 @@ jobs:
               /** Mod komplett an/aus */
               public boolean enabled = true;
 
+              /** Zeigt ueber der Hotbar an, welches Item der Vault gerade zeigt */
+              public boolean showInfo = true;
+
               /** Nur klicken, wenn du einen Trial Key (normal oder ominous) in der Haupthand haelst */
               public boolean requireKeyInHand = true;
 
@@ -100,6 +103,7 @@ jobs:
           import net.minecraft.client.Minecraft;
           import net.minecraft.core.BlockPos;
           import net.minecraft.core.registries.BuiltInRegistries;
+          import net.minecraft.network.chat.Component;
           import net.minecraft.world.InteractionHand;
           import net.minecraft.world.item.ItemStack;
           import net.minecraft.world.item.Items;
@@ -121,9 +125,12 @@ jobs:
                   ClientTickEvents.END_CLIENT_TICK.register(this::tick);
               }
 
+              private static boolean isKey(ItemStack s) {
+                  return s.is(Items.TRIAL_KEY) || s.is(Items.OMINOUS_TRIAL_KEY);
+              }
+
               private void tick(Minecraft mc) {
                   if (!config.enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
-                  if (cooldown > 0) { cooldown--; return; }
 
                   if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
                       lastClicked = null;
@@ -131,24 +138,31 @@ jobs:
                   }
                   BlockPos pos = hit.getBlockPos();
                   if (lastClicked != null && !lastClicked.equals(pos)) lastClicked = null;
-                  if (pos.equals(lastClicked)) return;
 
                   if (!mc.level.getBlockState(pos).is(Blocks.VAULT)) return;
                   if (!(mc.level.getBlockEntity(pos) instanceof VaultBlockEntity vault)) return;
 
-                  if (config.requireKeyInHand) {
-                      ItemStack held = mc.player.getMainHandItem();
-                      if (!held.is(Items.TRIAL_KEY) && !held.is(Items.OMINOUS_TRIAL_KEY)) return;
+                  ItemStack shown = vault.getSharedData().getDisplayItem();
+                  boolean empty = shown == null || shown.isEmpty();
+                  String id = empty ? "leer" : BuiltInRegistries.ITEM.getKey(shown.getItem()).toString();
+
+                  boolean mainKey = isKey(mc.player.getMainHandItem());
+                  boolean offKey = isKey(mc.player.getOffhandItem());
+                  boolean hasKey = mainKey || offKey;
+
+                  if (config.showInfo) {
+                      mc.player.displayClientMessage(Component.literal(
+                              "Vault zeigt: " + id + " | Schluessel in Hand: " + (hasKey ? "ja" : "nein")), true);
                   }
 
-                  ItemStack shown = vault.getSharedData().getDisplayItem();
-                  if (shown == null || shown.isEmpty()) return;
-
-                  String id = BuiltInRegistries.ITEM.getKey(shown.getItem()).toString();
+                  if (cooldown > 0) { cooldown--; return; }
+                  if (pos.equals(lastClicked)) return;
+                  if (config.requireKeyInHand && !hasKey) return;
+                  if (empty) return;
                   if (!config.targetItems.contains(id)) return;
 
-                  // Rechtsklick auf den Vault ausloesen
-                  mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+                  InteractionHand hand = mainKey ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                  mc.gameMode.useItemOn(mc.player, hand, hit);
 
                   lastClicked = pos;
                   cooldown = Math.max(1, config.cooldownTicks);
