@@ -125,6 +125,45 @@ jobs:
                   ClientTickEvents.END_CLIENT_TICK.register(this::tick);
               }
 
+              private String lastInfo = "";
+
+              /** Zeigt Text ueber der Hotbar. Probiert per Reflection mehrere moegliche Methodennamen. */
+              private void showInfo(Minecraft mc, String text) {
+                  Component c = Component.literal(text);
+                  Object gui = null;
+                  try {
+                      gui = Minecraft.class.getField("gui").get(mc);
+                  } catch (Throwable ignored) {
+                  }
+                  if (gui != null && call(gui, "setOverlayMessage", c)) return;
+                  if (call(mc.player, "sendOverlayMessage", c)) return;
+                  if (call(mc.player, "displayClientMessage", c)) return;
+                  // Notloesung: Chatnachricht, nur wenn sich der Text aendert
+                  if (!text.equals(lastInfo)) {
+                      lastInfo = text;
+                      call(mc.player, "sendSystemMessage", c);
+                  }
+              }
+
+              private static boolean call(Object target, String name, Component c) {
+                  for (java.lang.reflect.Method m : target.getClass().getMethods()) {
+                      if (!m.getName().equals(name)) continue;
+                      Class<?>[] p = m.getParameterTypes();
+                      try {
+                          if (p.length == 1 && p[0].isInstance(c)) {
+                              m.invoke(target, c);
+                              return true;
+                          }
+                          if (p.length == 2 && p[0].isInstance(c) && p[1] == boolean.class) {
+                              m.invoke(target, c, true);
+                              return true;
+                          }
+                      } catch (Throwable ignored) {
+                      }
+                  }
+                  return false;
+              }
+
               private static boolean isKey(ItemStack s) {
                   return s.is(Items.TRIAL_KEY) || s.is(Items.OMINOUS_TRIAL_KEY);
               }
@@ -151,8 +190,7 @@ jobs:
                   boolean hasKey = mainKey || offKey;
 
                   if (config.showInfo) {
-                      mc.player.displayClientMessage(Component.literal(
-                              "Vault zeigt: " + id + " | Schluessel in Hand: " + (hasKey ? "ja" : "nein")), true);
+                      showInfo(mc, "Vault zeigt: " + id + " | Schluessel in Hand: " + (hasKey ? "ja" : "nein"));
                   }
 
                   if (cooldown > 0) { cooldown--; return; }
