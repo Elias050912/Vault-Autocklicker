@@ -48,47 +48,47 @@ jobs:
 
           /** Einstellungen in config/vault-autoclick.json */
           public class Config {
-          	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-          	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vault-autoclick.json");
+              private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+              private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("vault-autoclick.json");
 
-          	/** Mod komplett an/aus */
-          	public boolean enabled = true;
+              /** Mod komplett an/aus */
+              public boolean enabled = true;
 
-          	/** Nur klicken, wenn du einen Trial Key (normal oder ominous) in der Haupthand haelst */
-          	public boolean requireKeyInHand = true;
+              /** Nur klicken, wenn du einen Trial Key (normal oder ominous) in der Haupthand haelst */
+              public boolean requireKeyInHand = true;
 
-          	/** Item-IDs, bei denen automatisch geklickt wird, z. B. "minecraft:heavy_core" */
-          	public List<String> targetItems = new ArrayList<>(List.of("minecraft:heavy_core"));
+              /** Item-IDs, bei denen automatisch geklickt wird, z. B. "minecraft:heavy_core" */
+              public List<String> targetItems = new ArrayList<>(List.of("minecraft:heavy_core"));
 
-          	/** Wartezeit in Ticks (20 Ticks = 1 Sekunde) zwischen zwei Klicks */
-          	public int cooldownTicks = 10;
+              /** Wartezeit in Ticks (20 Ticks = 1 Sekunde) zwischen zwei Klicks */
+              public int cooldownTicks = 10;
 
-          	public static Config load() {
-          		try {
-          			if (Files.exists(FILE)) {
-          				Config c = GSON.fromJson(Files.readString(FILE), Config.class);
-          				if (c != null) {
-          					if (c.targetItems == null) c.targetItems = new ArrayList<>();
-          					c.save();
-          					return c;
-          				}
-          			}
-          		} catch (Exception e) {
-          			System.err.println("[vault-autoclick] Konfig konnte nicht gelesen werden: " + e);
-          		}
-          		Config c = new Config();
-          		c.save();
-          		return c;
-          	}
+              public static Config load() {
+                  try {
+                      if (Files.exists(FILE)) {
+                          Config c = GSON.fromJson(Files.readString(FILE), Config.class);
+                          if (c != null) {
+                              if (c.targetItems == null) c.targetItems = new ArrayList<>();
+                              c.save();
+                              return c;
+                          }
+                      }
+                  } catch (Exception e) {
+                      System.err.println("[vault-autoclick] Konfig konnte nicht gelesen werden: " + e);
+                  }
+                  Config c = new Config();
+                  c.save();
+                  return c;
+              }
 
-          	public void save() {
-          		try {
-          			Files.createDirectories(FILE.getParent());
-          			Files.writeString(FILE, GSON.toJson(this));
-          		} catch (IOException e) {
-          			System.err.println("[vault-autoclick] Konfig konnte nicht gespeichert werden: " + e);
-          		}
-          	}
+              public void save() {
+                  try {
+                      Files.createDirectories(FILE.getParent());
+                      Files.writeString(FILE, GSON.toJson(this));
+                  } catch (IOException e) {
+                      System.err.println("[vault-autoclick] Konfig konnte nicht gespeichert werden: " + e);
+                  }
+              }
           }
           EOF_FILE
           mkdir -p src/main/java/de/vaultauto
@@ -109,51 +109,50 @@ jobs:
           import net.minecraft.world.phys.HitResult;
 
           public class VaultAutoClient implements ClientModInitializer {
-          	public static Config config;
+              public static Config config;
 
-          	private int cooldown = 0;
-          	/** Vault, den wir schon angeklickt haben; erst nach Wegschauen wieder aktiv */
-          	private BlockPos lastClicked = null;
+              private int cooldown = 0;
+              /** Vault, den wir schon angeklickt haben; erst nach Wegschauen wieder aktiv */
+              private BlockPos lastClicked = null;
 
-          	@Override
-          	public void onInitializeClient() {
-          		config = Config.load();
-          		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-          	}
+              @Override
+              public void onInitializeClient() {
+                  config = Config.load();
+                  ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+              }
 
-          	private void tick(Minecraft mc) {
-          		if (!config.enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
-          		if (cooldown > 0) { cooldown--; return; }
+              private void tick(Minecraft mc) {
+                  if (!config.enabled || mc.player == null || mc.level == null || mc.gameMode == null) return;
+                  if (cooldown > 0) { cooldown--; return; }
 
-          		if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
-          			lastClicked = null;
-          			return;
-          		}
-          		BlockPos pos = hit.getBlockPos();
-          		if (lastClicked != null && !lastClicked.equals(pos)) lastClicked = null;
-          		if (pos.equals(lastClicked)) return;
+                  if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+                      lastClicked = null;
+                      return;
+                  }
+                  BlockPos pos = hit.getBlockPos();
+                  if (lastClicked != null && !lastClicked.equals(pos)) lastClicked = null;
+                  if (pos.equals(lastClicked)) return;
 
-          		if (!mc.level.getBlockState(pos).is(Blocks.VAULT)) return;
-          		if (!(mc.level.getBlockEntity(pos) instanceof VaultBlockEntity vault)) return;
+                  if (!mc.level.getBlockState(pos).is(Blocks.VAULT)) return;
+                  if (!(mc.level.getBlockEntity(pos) instanceof VaultBlockEntity vault)) return;
 
-          		if (config.requireKeyInHand) {
-          			ItemStack held = mc.player.getMainHandItem();
-          			if (!held.is(Items.TRIAL_KEY) && !held.is(Items.OMINOUS_TRIAL_KEY)) return;
-          		}
+                  if (config.requireKeyInHand) {
+                      ItemStack held = mc.player.getMainHandItem();
+                      if (!held.is(Items.TRIAL_KEY) && !held.is(Items.OMINOUS_TRIAL_KEY)) return;
+                  }
 
-          		ItemStack shown = vault.getSharedData().getDisplayItem();
-          		if (shown == null || shown.isEmpty()) return;
+                  ItemStack shown = vault.getSharedData().getDisplayItem();
+                  if (shown == null || shown.isEmpty()) return;
 
-          		String id = BuiltInRegistries.ITEM.getKey(shown.getItem()).toString();
-          		if (!config.targetItems.contains(id)) return;
+                  String id = BuiltInRegistries.ITEM.getKey(shown.getItem()).toString();
+                  if (!config.targetItems.contains(id)) return;
 
-          		// Rechtsklick auf den Vault ausloesen
-          		mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
-         	
+                  // Rechtsklick auf den Vault ausloesen
+                  mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
 
-          		lastClicked = pos;
-          		cooldown = Math.max(1, config.cooldownTicks);
-          	}
+                  lastClicked = pos;
+                  cooldown = Math.max(1, config.cooldownTicks);
+              }
           }
           EOF_FILE
 
